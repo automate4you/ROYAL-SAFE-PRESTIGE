@@ -502,7 +502,7 @@ async function loadClient(){
     clientPhone=data.fields?.['Téléphone formaté']||null;
     // Pré-remplissage adresse départ pour les Particuliers
     const clientType=data.fields?.['Type']||'';
-    const clientAdresse=data.fields?.['Adresse']||'';
+    const clientAdresse=data.fields?.['Autom_adresse']||'';
     if(clientType==='Particulier' && clientAdresse){
       const inputDepart=document.getElementById('input-depart');
       inputDepart.value=clientAdresse;
