@@ -480,6 +480,8 @@ const CHAMP_NOM_CLIENT='fldacyNcM105hRH19';
 // ── LECTURE PARAMÈTRES URL ────────────────────────────────
 const urlParams=new URLSearchParams(window.location.search);
 const clientId=urlParams.get('client_id')||null;
+// Paramètre optionnel de suivi de campagne : ?funnel=sms | email (absent pour certains clients)
+const funnel=(urlParams.get('funnel')||'').trim().toLowerCase().slice(0,50)||null;
 const CHAMP_EMAIL_CLIENT='fldVhE2RPnVNI4tZe';
 let clientRecord=null;
 let clientEmail=null;
@@ -1053,6 +1055,7 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     date_heure:dateTimeISO,date_heure_display:`${dateVal} à ${timeVal}`,
     date_demande:nowISO,
     ...(clientId&&{client_id:clientId}),
+    ...(funnel&&{funnel}),
     ...(clientPhone&&{client_phone:clientPhone}),
     ...(()=>{
       const checked=[...document.querySelectorAll('input[name="email-confirm"]:checked')].map(i=>i.value);
