@@ -484,6 +484,10 @@ const clientId=urlParams.get('client_id')||null;
 // Nom volontairement opaque dans l'URL ; transmis à Make sous la clé "funnel".
 const FUNNEL_URL_PARAM='rsp_k7q2';
 const funnel=(urlParams.get(FUNNEL_URL_PARAM)||'').trim().toLowerCase().slice(0,50)||null;
+// Champ Airtable (select) alimenté avec la casse exacte des options. Tant que l'ID est vide, rien n'est écrit.
+const FUNNEL_AT_FIELD='';
+const FUNNEL_AT_VALUES={email:'Email',sms:'SMS'};
+const funnelLabel=FUNNEL_AT_VALUES[funnel]||null;
 const CHAMP_EMAIL_CLIENT='fldVhE2RPnVNI4tZe';
 let clientRecord=null;
 let clientEmail=null;
@@ -1113,6 +1117,7 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     [FIELDS.nb_vehicules]:vehicleCount,[FIELDS.nb_passagers]:passengerCount,
     ...(isMad&&duree&&{[FIELDS.duree_mad]:duree}),
     ...(clientId&&{[FIELDS.client]:[clientId]}),
+    ...(FUNNEL_AT_FIELD&&funnelLabel&&{[FUNNEL_AT_FIELD]:funnelLabel}),
     ...(getStopsPayload().length>0&&{'fldCmeOzfkUP1vUr3':getStopsPayload().join('\n')}),
     ...(luggageBigCount>0&&{[FIELDS.grande_valise]:luggageBigCount}),
     ...(luggageSmallCount>0&&{[FIELDS.petite_valise]:luggageSmallCount}),
