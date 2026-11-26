@@ -480,8 +480,10 @@ const CHAMP_NOM_CLIENT='fldacyNcM105hRH19';
 // ── LECTURE PARAMÈTRES URL ────────────────────────────────
 const urlParams=new URLSearchParams(window.location.search);
 const clientId=urlParams.get('client_id')||null;
-// Paramètre optionnel de suivi de campagne : ?funnel=sms | email (absent pour certains clients)
-const funnel=(urlParams.get('funnel')||'').trim().toLowerCase().slice(0,50)||null;
+// Paramètre optionnel de suivi de campagne : ?rsp_k7q2=sms | email (absent pour certains clients)
+// Nom volontairement opaque dans l'URL ; transmis à Make sous la clé "funnel".
+const FUNNEL_URL_PARAM='rsp_k7q2';
+const funnel=(urlParams.get(FUNNEL_URL_PARAM)||'').trim().toLowerCase().slice(0,50)||null;
 const CHAMP_EMAIL_CLIENT='fldVhE2RPnVNI4tZe';
 let clientRecord=null;
 let clientEmail=null;
