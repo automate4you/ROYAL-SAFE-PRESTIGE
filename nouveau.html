@@ -423,7 +423,7 @@ textarea.text-input { resize: none; line-height: 1.7; }
           </div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group" id="coords-group" style="display:none;">
           <label class="field-label required">Coordonnées du passager</label>
           <textarea class="text-input" id="input-coords" rows="3" placeholder="Nom, prénom, téléphone, email…" style="min-height:80px;max-height:140px;"></textarea>
         </div>
@@ -558,6 +558,13 @@ async function loadClient(){
 
 function applyClient(data){
     clientRecord=data;
+    // Coordonnées du passager = celles saisies à l'étape 0 (le champ est masqué)
+    {
+      const f=data.fields||{};
+      const coords=[f['Nom du client'],f['Téléphone']||f['Téléphone formaté'],f['Adresse mail']].filter(Boolean).join(' — ');
+      const ta=document.getElementById('input-coords');
+      if(ta&&coords) ta.value=coords;
+    }
     const nom=data.fields?.['Nom du client']||'';
     // Parser les emails — gère virgule avec/sans espace
     const rawEmail=data.fields?.['Adresse mail']||'';
