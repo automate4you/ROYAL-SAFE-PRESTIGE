@@ -1030,6 +1030,10 @@ function showConfirmation(payload){
 document.getElementById('btn-new').addEventListener('click',()=>{
   document.getElementById('confirm-view').classList.remove('visible');
   document.getElementById('form-view').style.display='block';
+  // Réactive le bouton d'envoi (il restait bloqué sur « Envoi en cours… » après une réservation réussie)
+  const submitBtn=document.getElementById('btn-submit');
+  submitBtn.disabled=false;submitBtn.textContent='Confirmer la réservation';
+  document.querySelectorAll('.field-error').forEach(el=>el.classList.remove('field-error'));
   document.querySelectorAll('input[type=text], textarea').forEach(el=>el.value='');
   document.querySelector('input[name="prestation"][value="Transfert simple"]').checked=true;
   document.querySelector('input[name="vehicule"][value="Mercedes Classe E"]').checked=true;
