@@ -512,6 +512,9 @@ const AT_BASE='appVoxoLNffEhZvHc';
 const AT_TABLE='tblX2SXNHPRkvgdN9';
 const AT_TABLE_CLIENTS='tbljYIKxgbqIzUO6e';
 const WEBHOOK='https://hook.eu1.make.com/3nv8012glvtcjq69d54iax1raki9f5cy';
+// Template EmailJS « demande de réservation non soumise » : son destinataire (reservation@royalsafeprestige.com) est réglé dans EmailJS.
+// Tant que l'ID est vide, aucun e-mail n'est envoyé à l'équipe.
+const EMAILJS_TEMPLATE_RESA_ECHEC='';
 const FIELDS={
   adresse_arrivee:'fldkLheGfXlwAYrYQ',adresse_depart:'fldgL1EHe6xTQ1jpR',
   date_heure:'flddcJJj3R2KPW4Vu',type_vehicule:'fldzMOkWzuQ4l9j4p',
@@ -1241,6 +1244,49 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     ]);
   }
 
+  // Prévient l'équipe (reservation@royalsafeprestige.com) qu'une personne a tenté de réserver mais que la demande n'a pas abouti.
+  // kind : 'non_enregistree' (Airtable a refusé) | 'incertaine' (coupure réseau avant la réponse d'Airtable) | 'enregistree' (course créée, e-mails de confirmation non partis)
+  async function notifyBusiness(kind, recordId){
+    if(!EMAILJS_TEMPLATE_RESA_ECHEC) return;
+    const textes={
+      non_enregistree:{
+        sujet:'Une demande de réservation n\'a pas pu être envoyée',
+        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une erreur technique l\'a empêché de soumettre sa demande. La demande n\'a PAS été enregistrée. Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+      },
+      incertaine:{
+        sujet:'Une demande de réservation n\'a pas pu être envoyée',
+        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une coupure de connexion de son côté l\'a empêché de soumettre sa demande. La demande n\'a très probablement PAS été enregistrée (vérifiez dans Airtable avant de la rappeler). Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+      },
+      enregistree:{
+        sujet:'Réservation reçue : e-mails de confirmation non envoyés',
+        message:'Une demande de réservation a bien été enregistrée dans Airtable, mais l\'envoi automatique des e-mails de confirmation a échoué. Merci de vérifier la course et de confirmer la réservation au client manuellement.'
+      },
+    }[kind];
+    try{
+      await Promise.race([
+        emailjs.send('service_vq473u4',EMAILJS_TEMPLATE_RESA_ECHEC,{
+          sujet: textes.sujet,
+          message: textes.message,
+          type_prestation: payload.type_prestation||'',
+          type_vehicule: payload.type_vehicule||'',
+          nb_vehicules: String(payload.nb_vehicules||''),
+          nb_passagers: String(payload.nb_passagers||''),
+          adresse_depart: payload.adresse_depart||'',
+          adresse_arrivee: payload.adresse_arrivee||(payload.duree_mad?('Mise à disposition — '+payload.duree_mad):'N/A'),
+          date_heure_display: payload.date_heure_display||'',
+          num_vol_train: payload.num_vol_train||'N/A',
+          coordonnees: payload.coordonnees||'N/A',
+          extra: payload.extra||'N/A',
+          client_email: (typeof clientEmail!=='undefined'&&clientEmail)||'N/A',
+          client_phone: payload.client_phone||'N/A',
+          reference_airtable: recordId||'Non enregistrée',
+          date_demande: new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'}),
+        }),
+        sleep(10000)
+      ]);
+    }catch(_){ /* l'alerte ne doit jamais empêcher l'affichage ni le message au client */ }
+  }
+
   // 1) Enregistrement dans Airtable.
   // Pas de renvoi automatique ici : si la réponse s'est perdue alors que la ligne a été créée, on créerait un doublon.
   let airtableId='';
@@ -1258,6 +1304,7 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     if(!alerted){
       await notifyError('Réseau — avant enregistrement Airtable (la réservation n\'a peut-être pas été créée)',err.message);
     }
+    await notifyBusiness(alerted?'non_enregistree':'incertaine');
     showToast(alerted?('Erreur : '+err.message):'Connexion interrompue : votre demande n\'a pas pu être confirmée. Vérifiez votre connexion puis réessayez.',true);
     btn.disabled=false;btn.textContent='Confirmer la réservation';
     return;
@@ -1291,6 +1338,7 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     whError=e.message||'Erreur inattendue';
   }
   if(whError){
+    await notifyBusiness('enregistree',airtableId);
     await notifyError(`Webhook Make — réservation DÉJÀ enregistrée dans Airtable (${airtableId||'ID inconnu'}), e-mails de confirmation non envoyés`,whError);
   }
   showConfirmation(payload);
