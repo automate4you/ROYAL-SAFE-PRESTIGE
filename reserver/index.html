@@ -1205,45 +1205,24 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     finally{clearTimeout(t);}
   }
 
-  // Alerte email + webhook en cas d'erreur
-  async function notifyError(source, errorMsg) {
-    const errorPayload={
-      ...payload,
-      submission_id: submissionId,
-      statut: 'ERREUR',
-      error_source: source,
-      error_message: errorMsg,
-      date_demande: new Date().toLocaleString('fr-FR'),
-    };
-    await Promise.allSettled([
-      // Email via EmailJS (dans un then() : si EmailJS est absent ou bloqué, l'erreur reste contenue et n'empêche pas l'alerte Make)
-      Promise.resolve().then(()=>emailjs.send('service_vq473u4','template_pcwbpeb',{
-        error_source: source,
-        error_message: errorMsg,
-        type_prestation: payload.type_prestation||'',
-        type_vehicule: payload.type_vehicule||'',
-        nb_vehicules: String(payload.nb_vehicules||''),
-        nb_passagers: String(payload.nb_passagers||''),
-        adresse_depart: payload.adresse_depart||'',
-        adresse_arrivee: payload.adresse_arrivee||'',
-        date_heure_display: payload.date_heure_display||'',
-        num_vol_train: payload.num_vol_train||'N/A',
-        coordonnees: payload.coordonnees||'N/A',
-        extra: payload.extra||'N/A',
-        date_demande: new Date().toLocaleString('fr-FR'),
-      })),
-      // Webhook Make avec tag ERREUR
-      fetchTimeout(WEBHOOK,{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(errorPayload)
-      },10000)
-    ]);
+  // Textes du mail envoyé à l'équipe (reservation@royalsafeprestige.com) selon la situation :
+  // 'non_enregistree' (Airtable a refusé) | 'incertaine' (coupure réseau avant la réponse d'Airtable) | 'enregistree' (course créée, e-mails de confirmation non partis)
+  function echecTextes(kind){
+    return {
+      non_enregistree:{
+        sujet:'Une demande de réservation n\'a pas pu être envoyée',
+        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une erreur technique l\'a empêché de soumettre sa demande. La demande n\'a PAS été enregistrée. Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+      },
+      incertaine:{
+        sujet:'Une demande de réservation n\'a pas pu être envoyée',
+        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une coupure de connexion de son côté l\'a empêché de soumettre sa demande. La demande n\'a très probablement PAS été enregistrée (vérifiez dans Airtable avant de la rappeler). Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+      },
+      enregistree:{
+        sujet:'Réservation reçue : e-mails de confirmation non envoyés',
+        message:'Une demande de réservation a bien été enregistrée dans Airtable, mais l\'envoi automatique des e-mails de confirmation a échoué. Merci de vérifier la course et de confirmer la réservation au client manuellement.'
+      },
+    }[kind];
   }
-
-  // Prévient l'équipe (reservation@royalsafeprestige.com) qu'une personne a tenté de réserver mais que la demande n'a pas abouti.
-  // On rappelle le webhook Make avec statut:'ECHEC' ; Make n'a plus qu'à envoyer email_echec_html (objet : email_echec_sujet).
-  // kind : 'non_enregistree' (Airtable a refusé) | 'incertaine' (coupure réseau avant la réponse d'Airtable) | 'enregistree' (course créée, e-mails de confirmation non partis)
   function escHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function buildEmailEchec(sujet, message, recordId){
     const rows=[
@@ -1261,39 +1240,58 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     ].map(([k,v,strong],i,arr)=>`<tr><td style="padding:9px 12px 9px 0;color:#8a8579;width:150px;vertical-align:top;${i<arr.length-1?'border-bottom:1px solid #f0ece2;':''}">${escHtml(k)}</td><td style="padding:9px 0;${i<arr.length-1?'border-bottom:1px solid #f0ece2;':''}">${strong?'<strong>':''}${escHtml(v)}${strong?'</strong>':''}</td></tr>`).join('');
     return `<div style="font-family:Arial,Helvetica,sans-serif;background:#f6f4ef;padding:24px;"><div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e8e3d8;border-top:4px solid #b8453a;"><div style="padding:28px 32px 8px;"><div style="display:inline-block;padding:8px 14px;background:#fbefed;border:1px solid #e9c3be;color:#b8453a;font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;">À traiter rapidement</div><h1 style="margin:18px 0 8px;font-size:22px;line-height:30px;color:#1a1814;font-weight:normal;">${escHtml(sujet)}</h1><p style="margin:0 0 22px;font-size:15px;line-height:24px;color:#2b2822;">${escHtml(message)}</p></div><div style="padding:0 32px 8px;"><div style="font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#b8985a;border-bottom:1px solid #e8e3d8;padding-bottom:8px;margin-bottom:6px;">Informations saisies par la personne</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:14px;line-height:22px;color:#1a1814;">${rows}</table></div><div style="padding:18px 32px 28px;font-size:12px;line-height:18px;color:#8a8579;">Tentative faite le ${escHtml(new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'}))} (heure de Paris). Message automatique du formulaire de réservation.</div></div></div>`;
   }
-  async function notifyBusiness(kind, recordId){
+
+  // Alerte en cas d'erreur : e-mail EmailJS + appel du webhook Make avec statut:'ERREUR'.
+  // echec (facultatif) = {kind, recordId} : ajoute au webhook le mail HTML prêt à envoyer à l'équipe (email_echec_sujet / email_echec_html).
+  async function notifyError(source, errorMsg, echec) {
+    // Les e-mails / le téléphone de confirmation du client ne sont volontairement PAS transmis dans une alerte :
+    // sinon les branches « confirmation client » du scénario Make partiraient aussi et le client croirait sa demande confirmée.
+    const {emails_confirmation:_ec, client_phone:_cp, ...payloadSansClient}=payload;
+    let echecData={};
     try{
-      const textes={
-        non_enregistree:{
-          sujet:'Une demande de réservation n\'a pas pu être envoyée',
-          message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une erreur technique l\'a empêché de soumettre sa demande. La demande n\'a PAS été enregistrée. Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
-        },
-        incertaine:{
-          sujet:'Une demande de réservation n\'a pas pu être envoyée',
-          message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une coupure de connexion de son côté l\'a empêché de soumettre sa demande. La demande n\'a très probablement PAS été enregistrée (vérifiez dans Airtable avant de la rappeler). Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
-        },
-        enregistree:{
-          sujet:'Réservation reçue : e-mails de confirmation non envoyés',
-          message:'Une demande de réservation a bien été enregistrée dans Airtable, mais l\'envoi automatique des e-mails de confirmation a échoué. Merci de vérifier la course et de confirmer la réservation au client manuellement.'
-        },
-      }[kind];
-      const body=JSON.stringify({
-        ...payload,
-        submission_id: submissionId,
-        statut:'ECHEC',
-        echec_type: kind,
-        airtable_record_id: recordId||'',
-        email_echec_sujet: textes.sujet,
-        email_echec_html: buildEmailEchec(textes.sujet,textes.message,recordId),
-      });
-      for(let i=1;i<=2;i++){
-        try{
-          const r=await fetchTimeout(WEBHOOK,{method:'POST',headers:{'Content-Type':'application/json'},body},10000);
-          if(r.ok||(r.status<500&&r.status!==429)) return;
-        }catch(_){}
-        if(i<2) await sleep(1500);
+      if(echec){
+        const t=echecTextes(echec.kind);
+        echecData={echec_type:echec.kind,airtable_record_id:echec.recordId||'',email_echec_sujet:t.sujet,email_echec_html:buildEmailEchec(t.sujet,t.message,echec.recordId)};
       }
-    }catch(_){ /* l'alerte ne doit jamais empêcher l'affichage ni le message au client */ }
+    }catch(_){}
+    const errorPayload={
+      ...payloadSansClient,
+      submission_id: submissionId,
+      statut: 'ERREUR',
+      error_source: source,
+      error_message: errorMsg,
+      date_demande: new Date().toLocaleString('fr-FR'),
+      ...echecData,
+    };
+    const errorBody=JSON.stringify(errorPayload);
+    await Promise.allSettled([
+      // Email via EmailJS (dans un then() : si EmailJS est absent ou bloqué, l'erreur reste contenue et n'empêche pas l'alerte Make)
+      Promise.resolve().then(()=>emailjs.send('service_vq473u4','template_pcwbpeb',{
+        error_source: source,
+        error_message: errorMsg,
+        type_prestation: payload.type_prestation||'',
+        type_vehicule: payload.type_vehicule||'',
+        nb_vehicules: String(payload.nb_vehicules||''),
+        nb_passagers: String(payload.nb_passagers||''),
+        adresse_depart: payload.adresse_depart||'',
+        adresse_arrivee: payload.adresse_arrivee||'',
+        date_heure_display: payload.date_heure_display||'',
+        num_vol_train: payload.num_vol_train||'N/A',
+        coordonnees: payload.coordonnees||'N/A',
+        extra: payload.extra||'N/A',
+        date_demande: new Date().toLocaleString('fr-FR'),
+      })),
+      // Webhook Make avec tag ERREUR (2 tentatives : sur réseau instable le premier appel peut échouer)
+      (async()=>{
+        for(let i=1;i<=2;i++){
+          try{
+            const r=await fetchTimeout(WEBHOOK,{method:'POST',headers:{'Content-Type':'application/json'},body:errorBody},10000);
+            if(r.ok||(r.status<500&&r.status!==429)) return;
+          }catch(_){}
+          if(i<2) await sleep(1500);
+        }
+      })()
+    ]);
   }
 
   // 1) Enregistrement dans Airtable.
@@ -1305,15 +1303,14 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     const atData=await atRes.json();
     if(!atRes.ok){
       alerted=true;
-      await notifyError('Airtable',atData.error?.message||`HTTP ${atRes.status}`);
+      await notifyError('Airtable',atData.error?.message||`HTTP ${atRes.status}`,{kind:'non_enregistree'});
       throw new Error(atData.error?.message||'Erreur Airtable');
     }
     airtableId=atData.id||'';
   }catch(err){
     if(!alerted){
-      await notifyError('Réseau — avant enregistrement Airtable (la réservation n\'a peut-être pas été créée)',err.message);
+      await notifyError('Réseau — avant enregistrement Airtable (la réservation n\'a peut-être pas été créée)',err.message,{kind:'incertaine'});
     }
-    await notifyBusiness(alerted?'non_enregistree':'incertaine');
     showToast(alerted?('Erreur : '+err.message):'Connexion interrompue : votre demande n\'a pas pu être confirmée. Vérifiez votre connexion puis réessayez.',true);
     btn.disabled=false;btn.textContent='Confirmer la réservation';
     return;
@@ -1347,8 +1344,7 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
     whError=e.message||'Erreur inattendue';
   }
   if(whError){
-    await notifyBusiness('enregistree',airtableId);
-    await notifyError(`Webhook Make — réservation DÉJÀ enregistrée dans Airtable (${airtableId||'ID inconnu'}), e-mails de confirmation non envoyés`,whError);
+    await notifyError(`Webhook Make — réservation DÉJÀ enregistrée dans Airtable (${airtableId||'ID inconnu'}), e-mails de confirmation non envoyés`,whError,{kind:'enregistree',recordId:airtableId});
   }
   showConfirmation(payload);
 });
