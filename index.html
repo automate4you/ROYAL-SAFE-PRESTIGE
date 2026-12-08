@@ -463,9 +463,6 @@ const AT_BASE='appVoxoLNffEhZvHc';
 const AT_TABLE='tblX2SXNHPRkvgdN9';
 const AT_TABLE_CLIENTS='tbljYIKxgbqIzUO6e';
 const WEBHOOK='https://hook.eu1.make.com/3nv8012glvtcjq69d54iax1raki9f5cy';
-// Template EmailJS « demande de réservation non soumise » : son destinataire (reservation@royalsafeprestige.com) est réglé dans EmailJS.
-// Tant que l'ID est vide, aucun e-mail n'est envoyé à l'équipe.
-const EMAILJS_TEMPLATE_RESA_ECHEC='';
 const FIELDS={
   adresse_arrivee:'fldkLheGfXlwAYrYQ',adresse_depart:'fldgL1EHe6xTQ1jpR',
   date_heure:'flddcJJj3R2KPW4Vu',type_vehicule:'fldzMOkWzuQ4l9j4p',
@@ -1183,45 +1180,57 @@ document.getElementById('btn-submit').addEventListener('click',async()=>{
   }
 
   // Prévient l'équipe (reservation@royalsafeprestige.com) qu'une personne a tenté de réserver mais que la demande n'a pas abouti.
+  // On rappelle le webhook Make avec statut:'ECHEC' ; Make n'a plus qu'à envoyer email_echec_html (objet : email_echec_sujet).
   // kind : 'non_enregistree' (Airtable a refusé) | 'incertaine' (coupure réseau avant la réponse d'Airtable) | 'enregistree' (course créée, e-mails de confirmation non partis)
+  function escHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  function buildEmailEchec(sujet, message, recordId){
+    const rows=[
+      ['Coordonnées',payload.coordonnees||'N/A',true],
+      ['Date et heure',payload.date_heure_display||'',true],
+      ['Prestation',payload.type_prestation||''],
+      ['Véhicule',`${payload.type_vehicule||''} (${payload.nb_vehicules||1} véhicule(s), ${payload.nb_passagers||1} passager(s))`],
+      ['Départ',payload.adresse_depart||''],
+      ['Arrivée / durée',payload.adresse_arrivee||(payload.duree_mad?('Mise à disposition — '+payload.duree_mad):'N/A')],
+      ['Vol / train',payload.num_vol_train||'N/A'],
+      ['Remarques',payload.extra||'N/A'],
+      ['E-mail du client',(typeof clientEmail!=='undefined'&&clientEmail)||'N/A'],
+      ['Téléphone du client',payload.client_phone||'N/A'],
+      ['Référence Airtable',recordId||'Non enregistrée'],
+    ].map(([k,v,strong],i,arr)=>`<tr><td style="padding:9px 12px 9px 0;color:#8a8579;width:150px;vertical-align:top;${i<arr.length-1?'border-bottom:1px solid #f0ece2;':''}">${escHtml(k)}</td><td style="padding:9px 0;${i<arr.length-1?'border-bottom:1px solid #f0ece2;':''}">${strong?'<strong>':''}${escHtml(v)}${strong?'</strong>':''}</td></tr>`).join('');
+    return `<div style="font-family:Arial,Helvetica,sans-serif;background:#f6f4ef;padding:24px;"><div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e8e3d8;border-top:4px solid #b8453a;"><div style="padding:28px 32px 8px;"><div style="display:inline-block;padding:8px 14px;background:#fbefed;border:1px solid #e9c3be;color:#b8453a;font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;">À traiter rapidement</div><h1 style="margin:18px 0 8px;font-size:22px;line-height:30px;color:#1a1814;font-weight:normal;">${escHtml(sujet)}</h1><p style="margin:0 0 22px;font-size:15px;line-height:24px;color:#2b2822;">${escHtml(message)}</p></div><div style="padding:0 32px 8px;"><div style="font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#b8985a;border-bottom:1px solid #e8e3d8;padding-bottom:8px;margin-bottom:6px;">Informations saisies par la personne</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:14px;line-height:22px;color:#1a1814;">${rows}</table></div><div style="padding:18px 32px 28px;font-size:12px;line-height:18px;color:#8a8579;">Tentative faite le ${escHtml(new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'}))} (heure de Paris). Message automatique du formulaire de réservation.</div></div></div>`;
+  }
   async function notifyBusiness(kind, recordId){
-    if(!EMAILJS_TEMPLATE_RESA_ECHEC) return;
-    const textes={
-      non_enregistree:{
-        sujet:'Une demande de réservation n\'a pas pu être envoyée',
-        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une erreur technique l\'a empêché de soumettre sa demande. La demande n\'a PAS été enregistrée. Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
-      },
-      incertaine:{
-        sujet:'Une demande de réservation n\'a pas pu être envoyée',
-        message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une coupure de connexion de son côté l\'a empêché de soumettre sa demande. La demande n\'a très probablement PAS été enregistrée (vérifiez dans Airtable avant de la rappeler). Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
-      },
-      enregistree:{
-        sujet:'Réservation reçue : e-mails de confirmation non envoyés',
-        message:'Une demande de réservation a bien été enregistrée dans Airtable, mais l\'envoi automatique des e-mails de confirmation a échoué. Merci de vérifier la course et de confirmer la réservation au client manuellement.'
-      },
-    }[kind];
     try{
-      await Promise.race([
-        emailjs.send('service_vq473u4',EMAILJS_TEMPLATE_RESA_ECHEC,{
-          sujet: textes.sujet,
-          message: textes.message,
-          type_prestation: payload.type_prestation||'',
-          type_vehicule: payload.type_vehicule||'',
-          nb_vehicules: String(payload.nb_vehicules||''),
-          nb_passagers: String(payload.nb_passagers||''),
-          adresse_depart: payload.adresse_depart||'',
-          adresse_arrivee: payload.adresse_arrivee||(payload.duree_mad?('Mise à disposition — '+payload.duree_mad):'N/A'),
-          date_heure_display: payload.date_heure_display||'',
-          num_vol_train: payload.num_vol_train||'N/A',
-          coordonnees: payload.coordonnees||'N/A',
-          extra: payload.extra||'N/A',
-          client_email: (typeof clientEmail!=='undefined'&&clientEmail)||'N/A',
-          client_phone: payload.client_phone||'N/A',
-          reference_airtable: recordId||'Non enregistrée',
-          date_demande: new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'}),
-        }),
-        sleep(10000)
-      ]);
+      const textes={
+        non_enregistree:{
+          sujet:'Une demande de réservation n\'a pas pu être envoyée',
+          message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une erreur technique l\'a empêché de soumettre sa demande. La demande n\'a PAS été enregistrée. Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+        },
+        incertaine:{
+          sujet:'Une demande de réservation n\'a pas pu être envoyée',
+          message:'Quelqu\'un a essayé de réserver une course sur votre formulaire, mais une coupure de connexion de son côté l\'a empêché de soumettre sa demande. La demande n\'a très probablement PAS été enregistrée (vérifiez dans Airtable avant de la rappeler). Merci de recontacter cette personne pour reprendre sa réservation avec les informations ci-dessous.'
+        },
+        enregistree:{
+          sujet:'Réservation reçue : e-mails de confirmation non envoyés',
+          message:'Une demande de réservation a bien été enregistrée dans Airtable, mais l\'envoi automatique des e-mails de confirmation a échoué. Merci de vérifier la course et de confirmer la réservation au client manuellement.'
+        },
+      }[kind];
+      const body=JSON.stringify({
+        ...payload,
+        submission_id: submissionId,
+        statut:'ECHEC',
+        echec_type: kind,
+        airtable_record_id: recordId||'',
+        email_echec_sujet: textes.sujet,
+        email_echec_html: buildEmailEchec(textes.sujet,textes.message,recordId),
+      });
+      for(let i=1;i<=2;i++){
+        try{
+          const r=await fetchTimeout(WEBHOOK,{method:'POST',headers:{'Content-Type':'application/json'},body},10000);
+          if(r.ok||(r.status<500&&r.status!==429)) return;
+        }catch(_){}
+        if(i<2) await sleep(1500);
+      }
     }catch(_){ /* l'alerte ne doit jamais empêcher l'affichage ni le message au client */ }
   }
 
