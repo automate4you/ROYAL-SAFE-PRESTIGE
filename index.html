@@ -494,6 +494,24 @@ let clientEmail=null;
 let clientEmails=[];
 let clientPhone=null;
 
+// Affiche les cases « e-mail de confirmation » à partir des adresses du client
+function renderEmailCheckboxes(){
+  if(!clientEmails.length) return;
+  const group=document.getElementById('email-selector-group');
+  const container=document.getElementById('email-checkboxes');
+  container.innerHTML='';
+  clientEmails.forEach((email,i)=>{
+    const lbl=document.createElement('label');
+    lbl.className='email-checkbox-item';
+    lbl.innerHTML=`
+      <input type="checkbox" name="email-confirm" value="${email}" ${i===0?'checked':''}>
+      <span class="email-checkbox-box"></span>
+      <span class="email-checkbox-addr">${email}</span>`;
+    container.appendChild(lbl);
+  });
+  if(group) group.style.display='block';
+}
+
 // ── CHARGEMENT DU CLIENT ──────────────────────────────────
 async function loadClient(){
   if(!clientId) return;
@@ -522,22 +540,7 @@ async function loadClient(){
       const greet=document.getElementById('client-greeting');
       if(greet){ greet.textContent=`Bonjour ${nom},`; greet.style.display='block'; }
     }
-    // Afficher les checkboxes si au moins un email
-    if(clientEmails.length>0){
-      const group=document.getElementById('email-selector-group');
-      const container=document.getElementById('email-checkboxes');
-      container.innerHTML='';
-      clientEmails.forEach((email,i)=>{
-        const lbl=document.createElement('label');
-        lbl.className='email-checkbox-item';
-        lbl.innerHTML=`
-          <input type="checkbox" name="email-confirm" value="${email}" ${i===0?'checked':''}>
-          <span class="email-checkbox-box"></span>
-          <span class="email-checkbox-addr">${email}</span>`;
-        container.appendChild(lbl);
-      });
-      if(group) group.style.display='block';
-    }
+    renderEmailCheckboxes();
   }catch(e){ console.warn('Client load failed',e); }
 }
 
@@ -988,10 +991,10 @@ document.getElementById('btn-new').addEventListener('click',()=>{
   // Reset stops
   stopCount=0;
   document.getElementById('stops-container').innerHTML='';
-  // Reset email selector
+  // Réaffiche les e-mails du client (on ne les efface PAS : la 2e réservation en a besoin)
   document.getElementById('email-selector-group').style.display='none';
   document.getElementById('email-checkboxes').innerHTML='';
-  clientEmails=[];clientEmail=null;clientPhone=null;
+  renderEmailCheckboxes();
   selectedValues.depart='';selectedValues.arrivee='';
   selH=null;selM=null;selDH=null;selDM=null;
   document.getElementById('slide-vol').classList.remove('open');
